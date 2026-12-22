@@ -1268,12 +1268,12 @@
     const dateLabel = formatDateIT(prevRecord.date);
 
     const headerWeightBadge = maxW <= 0
-      ? 'Corpo libero'
+      ? '0 kg (corpo libero)'
       : (uniformW ? 'Carico: ' + formatNum(maxW) + ' kg' : 'Max: ' + formatNum(maxW) + ' kg');
 
     const pillsHtml = doneSets.map((s, idx) => {
       const w = Number(s.weight) || 0;
-      const valText = uniformW || w <= 0
+      const valText = uniformW
         ? (s.reps + ' rip')
         : (formatNum(w) + 'kg · ' + s.reps);
       return `<div class="prev-pill"><span>S${idx + 1}</span> ${esc(valText)}</div>`;
@@ -1629,13 +1629,14 @@
       const setsRows = exState.sets.map((s, sIdx) => {
         const hasPrevW = s.prevWeight !== '' && s.prevWeight !== undefined && s.prevWeight !== null;
         const ph = hasPrevW ? formatNum(s.prevWeight) : 'kg';
+        const wVal = (s.weight === '' || s.weight === null || s.weight === undefined) ? '' : String(s.weight).replace('.', ',');
         return `
         <div class="set-row ${s.done ? 'done' : ''}" data-ex="${exIdx}" data-set="${sIdx}">
           <div class="set-label">S${sIdx + 1}</div>
           <div class="stepper">
             <button type="button" class="stepper-btn" data-step-weight="-1" data-ex="${exIdx}" data-set="${sIdx}" aria-label="Diminuisci peso">−</button>
             <input type="text" inputmode="decimal" class="stepper-input ${hasPrevW ? 'has-prev-hint' : ''}" placeholder="${esc(ph)}"
-              value="${esc(s.weight === '' ? '' : String(s.weight).replace('.', ','))}"
+              value="${esc(wVal)}"
               data-input-weight="1" data-ex="${exIdx}" data-set="${sIdx}" aria-label="Peso serie ${sIdx + 1}" />
             <button type="button" class="stepper-btn" data-step-weight="1" data-ex="${exIdx}" data-set="${sIdx}" aria-label="Aumenta peso">+</button>
           </div>
@@ -1765,13 +1766,14 @@
     const coreRows = coreState.sets.map((s, sIdx) => {
       const hasPrevW = s.prevWeight !== '' && s.prevWeight !== undefined && s.prevWeight !== null;
       const ph = hasPrevW ? formatNum(s.prevWeight) : 'kg';
+      const wVal = (s.weight === '' || s.weight === null || s.weight === undefined) ? '' : String(s.weight).replace('.', ',');
       return `
       <div class="set-row ${s.done ? 'done' : ''}">
         <div class="set-label">S${sIdx + 1}</div>
         <div class="stepper">
           <button type="button" class="stepper-btn" data-core-step-weight="-1" data-set="${sIdx}">−</button>
           <input type="text" inputmode="decimal" class="stepper-input ${hasPrevW ? 'has-prev-hint' : ''}" placeholder="${esc(ph)}"
-            value="${esc(s.weight === '' ? '' : String(s.weight).replace('.', ','))}"
+            value="${esc(wVal)}"
             data-core-input-weight="1" data-set="${sIdx}" />
           <button type="button" class="stepper-btn" data-core-step-weight="1" data-set="${sIdx}">+</button>
         </div>
@@ -2029,20 +2031,20 @@
           unlockAudio();
           const sIdx = Number(btn.dataset.coreToggleSet);
           const s = state.draft.core.sets[sIdx];
-          s.done = !s.done;
-          // Option B: if completing this set with empty weight and a gray hint exists, confirm hint only for this single set
-          if (s.done && (s.weight === '' || s.weight === null || s.weight === undefined)) {
-            const prevW = parseWeight(s.prevWeight);
-            if (prevW !== '' && Number(prevW) > 0) {
-              s.weight = prevW;
-            }
+          const coreDef = getSessionById('cardio').coreExercise;
+          if (s.done) {
+            s.done = false;
+            saveJSON(STORAGE_KEYS.DRAFT, state.draft);
+            renderMain(true);
+            return;
           }
-          saveJSON(STORAGE_KEYS.DRAFT, state.draft);
-          if (s.done && state.settings.autoRestTimer) {
-            const coreDef = getSessionById('cardio').coreExercise;
-            startRestTimer(coreDef.restSec, coreDef.name);
-          }
-          renderMain(true);
+          handleCompleteSetWithOptionB({
+            setObj: s,
+            setLabel: 'S' + (sIdx + 1),
+            exerciseName: coreDef.name,
+            restSec: coreDef.restSec,
+            inputSelector: '[data-core-input-weight="1"][data-set="' + sIdx + '"]'
+          });
         });
       });
 
@@ -2050,7 +2052,7 @@
       if (copyCoreBtn) {
         copyCoreBtn.addEventListener('click', () => {
           const w1 = state.draft.core.sets[0].weight;
-          if (w1 === '') { showToast('Inserisci prima il peso in S1'); return; }
+          if (w1 === '' || w1 === null || w1 === undefined) { showToast('Inserisci prima il peso in S1'); return; }
           state.draft.core.sets.forEach((s) => { s.weight = w1; });
           saveJSON(STORAGE_KEYS.DRAFT, state.draft);
           renderMain(true);
@@ -2138,21 +2140,21 @@
         const sIdx = Number(btn.dataset.set);
         const exState = state.draft.exercises[exIdx];
         const s = exState.sets[sIdx];
-        s.done = !s.done;
-        // Option B: if completing this set with empty weight and a gray hint exists, confirm hint only for this single set
-        if (s.done && (s.weight === '' || s.weight === null || s.weight === undefined)) {
-          const prevW = parseWeight(s.prevWeight);
-          if (prevW !== '' && Number(prevW) > 0) {
-            s.weight = prevW;
-          }
+        if (s.done) {
+          s.done = false;
+          saveJSON(STORAGE_KEYS.DRAFT, state.draft);
+          renderMain(true);
+          return;
         }
-        saveJSON(STORAGE_KEYS.DRAFT, state.draft);
-        if (s.done && state.settings.autoRestTimer) {
-          const exDef = getSessionById(state.draft.sessionId).exercises[exIdx];
-          const label = exState.usingAlt && exDef.alt ? exDef.alt : exDef.name;
-          startRestTimer(exDef.restSec, label);
-        }
-        renderMain(true);
+        const exDef = getSessionById(state.draft.sessionId).exercises[exIdx];
+        const label = exState.usingAlt && exDef.alt ? exDef.alt : exDef.name;
+        handleCompleteSetWithOptionB({
+          setObj: s,
+          setLabel: 'S' + (sIdx + 1),
+          exerciseName: label,
+          restSec: exDef.restSec,
+          inputSelector: '[data-input-weight="1"][data-ex="' + exIdx + '"][data-set="' + sIdx + '"]'
+        });
       });
     });
 
@@ -2160,7 +2162,7 @@
       btn.addEventListener('click', () => {
         const exIdx = Number(btn.dataset.copyS1);
         const w1 = state.draft.exercises[exIdx].sets[0].weight;
-        if (w1 === '') { showToast('Inserisci prima il peso in S1'); return; }
+        if (w1 === '' || w1 === null || w1 === undefined) { showToast('Inserisci prima il peso in S1'); return; }
         state.draft.exercises[exIdx].sets.forEach((s) => { s.weight = w1; });
         saveJSON(STORAGE_KEYS.DRAFT, state.draft);
         renderMain(true);
@@ -2509,7 +2511,7 @@
               const doneSets = (ex.sets || []).filter((s) => s.done);
               doneSetsCount += doneSets.length;
               if (doneSets.length === 0) continue;
-              const str = doneSets.map((s) => (s.weight !== '' ? formatNum(s.weight) + 'kg' : 'CL') + '×' + s.reps).join(' · ');
+              const str = doneSets.map((s) => (s.weight !== '' && s.weight !== null && s.weight !== undefined ? formatNum(s.weight) + 'kg' : '0kg') + '×' + s.reps).join(' · ');
               details += `<div class="hist-ex-row"><span><strong>${esc(ex.name)}</strong></span><span style="text-align:right;color:var(--navy);font-weight:700;">${esc(str)}</span></div>`;
             }
           }
@@ -2996,7 +2998,7 @@
         for (const ex of h.exercises) {
           const done = (ex.sets || []).filter((s) => s.done);
           if (done.length === 0) continue;
-          const txt = done.map((s) => (s.weight !== '' ? formatNum(s.weight) + 'kg' : 'CL') + '×' + s.reps).join(', ');
+          const txt = done.map((s) => (s.weight !== '' && s.weight !== null && s.weight !== undefined ? formatNum(s.weight) + 'kg' : '0kg') + '×' + s.reps).join(', ');
           lines.push('• ' + ex.name + ': ' + txt);
         }
       }
@@ -3218,6 +3220,90 @@
     });
   }
 
+  function closeWeightConfirmModal() {
+    document.getElementById('weightConfirmModal').classList.remove('open');
+  }
+
+  function finalizeSetCompletion(ctx, chosenWeight) {
+    ctx.setObj.weight = chosenWeight;
+    ctx.setObj.done = true;
+    saveJSON(STORAGE_KEYS.DRAFT, state.draft);
+    closeWeightConfirmModal();
+    if (state.settings.autoRestTimer) {
+      startRestTimer(ctx.restSec, ctx.exerciseName);
+    }
+    renderMain(true);
+  }
+
+  function handleCompleteSetWithOptionB(ctx) {
+    const rawW = ctx.setObj.weight;
+    const isEmpty = rawW === '' || rawW === null || rawW === undefined;
+    const parsedW = parseWeight(rawW);
+    const isExplicitZero = !isEmpty && parsedW === 0;
+
+    // Case 1: real weight > 0 already entered -> complete immediately with zero friction!
+    if (!isEmpty && parsedW !== '' && Number(parsedW) > 0) {
+      finalizeSetCompletion(ctx, parsedW);
+      return;
+    }
+
+    const prevParsed = parseWeight(ctx.setObj.prevWeight);
+    const hasPositivePrev = prevParsed !== '' && Number(prevParsed) > 0;
+    const modal = document.getElementById('weightConfirmModal');
+    const box = document.getElementById('weightConfirmContent');
+
+    if (isEmpty && hasPositivePrev) {
+      // Case 2: empty box + positive gray hint from last session -> ask clearly to confirm hint, enter another, or 0 kg
+      const prevStr = formatNum(prevParsed) + ' kg';
+      box.innerHTML = `
+        <div style="font-size:2rem;margin-bottom:4px;">⚖️</div>
+        <h3 class="modal-title">Confermi ${esc(prevStr)} su ${esc(ctx.setLabel)}?</h3>
+        <p class="modal-text">
+          <strong>${esc(ctx.exerciseName)}</strong><br/>
+          Non hai inserito i kg. L’ultima volta hai usato <strong>${esc(prevStr)}</strong>: vuoi confermarlo solo per questa serie?
+        </p>
+        <button type="button" class="btn btn-green btn-full" id="wcConfirmPrevBtn" style="margin-bottom:8px;">✓ Conferma ${esc(prevStr)}</button>
+        <button type="button" class="btn btn-primary btn-full" id="wcEnterOtherBtn" style="margin-bottom:8px;">✏️ Inserisci un altro peso</button>
+        <button type="button" class="btn btn-outline btn-sm btn-full" id="wcConfirmZeroBtn">Salva a 0 kg (scarico / corpo libero)</button>
+      `;
+      modal.classList.add('open');
+      document.getElementById('wcConfirmPrevBtn').addEventListener('click', () => finalizeSetCompletion(ctx, prevParsed));
+      document.getElementById('wcConfirmZeroBtn').addEventListener('click', () => finalizeSetCompletion(ctx, 0));
+      document.getElementById('wcEnterOtherBtn').addEventListener('click', () => {
+        closeWeightConfirmModal();
+        const inp = document.querySelector(ctx.inputSelector);
+        if (inp) { inp.focus(); inp.select(); }
+      });
+      return;
+    }
+
+    // Case 3: explicit 0 OR empty box with no positive previous weight -> explicitly guard against accidental 0 kg
+    const title = isExplicitZero
+      ? 'Carico a 0 kg su ' + ctx.setLabel
+      : 'Nessun peso inserito su ' + ctx.setLabel;
+    const desc = isExplicitZero
+      ? 'Il carico è impostato a <strong>0 kg</strong> (macchina scarica o corpo libero). Vuoi confermare 0 kg oppure inserire i kg?'
+      : 'Non hai ancora scritto i kg per questa serie. Vuoi inserirli adesso oppure segnarla a <strong>0 kg</strong> (macchina scarica / corpo libero)?';
+
+    box.innerHTML = `
+      <div style="font-size:2rem;margin-bottom:4px;">⚖️</div>
+      <h3 class="modal-title">${esc(title)}</h3>
+      <p class="modal-text">
+        <strong>${esc(ctx.exerciseName)}</strong><br/>
+        ${desc}
+      </p>
+      <button type="button" class="btn btn-primary btn-full" id="wcEnterOtherBtn" style="margin-bottom:8px;">✏️ Inserisci i kg</button>
+      <button type="button" class="btn btn-outline btn-full" id="wcConfirmZeroBtn">✓ Conferma 0 kg (scarico / corpo libero)</button>
+    `;
+    modal.classList.add('open');
+    document.getElementById('wcConfirmZeroBtn').addEventListener('click', () => finalizeSetCompletion(ctx, 0));
+    document.getElementById('wcEnterOtherBtn').addEventListener('click', () => {
+      closeWeightConfirmModal();
+      const inp = document.querySelector(ctx.inputSelector);
+      if (inp) { inp.focus(); inp.select(); }
+    });
+  }
+
   function showToast(msg) {
     const t = document.getElementById('toast');
     if (!t) return;
@@ -3266,6 +3352,10 @@
 
     document.getElementById('summaryModal').addEventListener('click', (e) => {
       if (e.target.id === 'summaryModal') document.getElementById('summaryModal').classList.remove('open');
+    });
+
+    document.getElementById('weightConfirmModal').addEventListener('click', (e) => {
+      if (e.target.id === 'weightConfirmModal') closeWeightConfirmModal();
     });
 
     document.getElementById('importFileInput').addEventListener('change', (e) => {
