@@ -5,7 +5,8 @@
     HISTORY: 'scheda_panatta_history_v1',
     DRAFT: 'scheda_panatta_draft_v1',
     SETTINGS: 'scheda_panatta_settings_v1',
-    MACHINE_NOTES: 'scheda_panatta_machine_notes_v1'
+    MACHINE_NOTES: 'scheda_panatta_machine_notes_v1',
+    TIMERS: 'scheda_panatta_timers_v1'
   };
 
   // =========================================================
@@ -444,7 +445,10 @@
     autoRestTimer: true,
     soundEnabled: true,
     vibrateEnabled: true,
-    largeText: false
+    largeText: false,
+    keepScreenAwake: true,
+    lastBackupAt: null,
+    backupSnoozeUntil: null
   };
 
   const nowInit = new Date();
@@ -481,6 +485,8 @@
   let restTickInterval = null;
   let tmTickInterval = null;
   let toastTimeout = null;
+  let sharedAudioCtx = null;
+  let wakeLockSentinel = null;
 
   function loadJSON(key, fallback) {
     try {
@@ -650,8 +656,20 @@
   }
 
   // =========================================================
-  // AUDIO & VIBRATION
+  // AUDIO, VIBRATION & SCREEN WAKE LOCK
   // =========================================================
+  function unlockAudio() {
+    if (!state.settings.soundEnabled) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+      if (sharedAudioCtx.state === 'suspended') {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+    } catch (_) {}
+  }
+
   function playChime(triple) {
     if (state.settings.vibrateEnabled && navigator.vibrate) {
       try { navigator.vibrate(triple ? [200, 90, 200, 90, 280] : [180, 90, 220]); } catch (_) {}
@@ -660,7 +678,11 @@
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+      const ctx = sharedAudioCtx;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
       const now = ctx.currentTime;
       const notes = triple ? [587, 740, 880] : [660, 880];
       notes.forEach((freq, idx) => {
@@ -669,7 +691,7 @@
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now + idx * 0.18);
         gain.gain.setValueAtTime(0.001, now + idx * 0.18);
-        gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.18 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.20, now + idx * 0.18 + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.18 + 0.22);
         osc.connect(gain);
         gain.connect(ctx.destination);
@@ -679,19 +701,60 @@
     } catch (_) {}
   }
 
-  // =========================================================
-  // REST TIMER LOGIC
-  // =========================================================
-  function startRestTimer(seconds, exerciseName) {
-    stopRestTimer(true);
-    state.restTimer = {
-      active: true,
-      finished: false,
-      endAt: Date.now() + seconds * 1000,
-      remainingSec: seconds,
-      label: exerciseName || 'Prossima serie'
-    };
-    updateRestBarUI();
+  function syncWakeLock() {
+    const shouldKeepAwake = Boolean(
+      state.settings.keepScreenAwake &&
+      document.visibilityState === 'visible' &&
+      (state.draft || state.restTimer.active || state.tmTimer.running)
+    );
+    if (!('wakeLock' in navigator)) return;
+    if (shouldKeepAwake) {
+      if (!wakeLockSentinel) {
+        navigator.wakeLock.request('screen').then((sentinel) => {
+          wakeLockSentinel = sentinel;
+          sentinel.addEventListener('release', () => {
+            if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
+          });
+        }).catch(() => {});
+      }
+    } else if (wakeLockSentinel) {
+      const s = wakeLockSentinel;
+      wakeLockSentinel = null;
+      s.release().catch(() => {});
+    }
+  }
+
+  function persistTimers() {
+    saveJSON(STORAGE_KEYS.TIMERS, {
+      restTimer: state.restTimer,
+      tmTimer: state.tmTimer
+    });
+  }
+
+  function restoreTimers() {
+    const saved = loadJSON(STORAGE_KEYS.TIMERS, null);
+    if (!saved) return;
+    if (saved.restTimer && saved.restTimer.active) {
+      const rem = Math.ceil((saved.restTimer.endAt - Date.now()) / 1000);
+      if (rem > 0) {
+        state.restTimer = Object.assign({}, saved.restTimer, { remainingSec: rem, finished: false });
+        updateRestBarUI();
+        startRestInterval();
+      } else {
+        stopRestTimer(false);
+      }
+    }
+    if (saved.tmTimer && state.draft && state.draft.type === 'cardio') {
+      state.tmTimer = Object.assign({}, state.tmTimer, saved.tmTimer);
+      if (state.tmTimer.running) {
+        catchUpTreadmillTimer();
+        if (state.tmTimer.running) startTmTick();
+      }
+    }
+  }
+
+  function startRestInterval() {
+    if (restTickInterval) clearInterval(restTickInterval);
     restTickInterval = setInterval(() => {
       if (!state.restTimer.active) return;
       const rem = Math.ceil((state.restTimer.endAt - Date.now()) / 1000);
@@ -700,6 +763,7 @@
         if (!state.restTimer.finished) {
           state.restTimer.finished = true;
           playChime(false);
+          persistTimers();
         }
         clearInterval(restTickInterval);
         restTickInterval = null;
@@ -710,8 +774,28 @@
     }, 250);
   }
 
+  // =========================================================
+  // REST TIMER LOGIC
+  // =========================================================
+  function startRestTimer(seconds, exerciseName) {
+    unlockAudio();
+    stopRestTimer(true);
+    state.restTimer = {
+      active: true,
+      finished: false,
+      endAt: Date.now() + seconds * 1000,
+      remainingSec: seconds,
+      label: exerciseName || 'Prossima serie'
+    };
+    persistTimers();
+    updateRestBarUI();
+    syncWakeLock();
+    startRestInterval();
+  }
+
   function adjustRestTimer(deltaSec) {
     if (!state.restTimer.active) return;
+    unlockAudio();
     if (state.restTimer.finished) {
       if (deltaSec > 0) startRestTimer(deltaSec, state.restTimer.label);
       return;
@@ -719,6 +803,7 @@
     const newEnd = Math.max(Date.now() + 1000, state.restTimer.endAt + deltaSec * 1000);
     state.restTimer.endAt = newEnd;
     state.restTimer.remainingSec = Math.ceil((newEnd - Date.now()) / 1000);
+    persistTimers();
     updateRestBarUI();
   }
 
@@ -729,7 +814,11 @@
     }
     state.restTimer.active = false;
     state.restTimer.finished = false;
-    if (!silent) updateRestBarUI();
+    persistTimers();
+    if (!silent) {
+      updateRestBarUI();
+      syncWakeLock();
+    }
   }
 
   function updateRestBarUI() {
@@ -782,34 +871,76 @@
       remainingSec: cfg[0].sec,
       phaseEndAt: 0
     };
+    persistTimers();
     updateTreadmillTimerDOM();
+    syncWakeLock();
   }
 
   function toggleTreadmillTimer() {
+    unlockAudio();
     if (state.tmTimer.finished) {
       resetTreadmillTimer();
     }
     if (state.tmTimer.running) {
-      // Pause
       const rem = Math.max(1, Math.ceil((state.tmTimer.phaseEndAt - Date.now()) / 1000));
       state.tmTimer.running = false;
       state.tmTimer.remainingSec = rem;
       stopTmInterval();
+      persistTimers();
       updateTreadmillTimerDOM();
+      syncWakeLock();
     } else {
-      // Start / Resume
       const cfg = getTreadmillPhasesConfig();
       const curSec = state.tmTimer.remainingSec > 0 ? state.tmTimer.remainingSec : cfg[state.tmTimer.phaseIdx].sec;
       state.tmTimer.running = true;
       state.tmTimer.phaseEndAt = Date.now() + curSec * 1000;
+      persistTimers();
       startTmTick();
+      updateTreadmillTimerDOM();
+      syncWakeLock();
+    }
+  }
+
+  function catchUpTreadmillTimer() {
+    if (!state.tmTimer.running) return;
+    const cfg = getTreadmillPhasesConfig();
+    let now = Date.now();
+    let changed = false;
+    while (state.tmTimer.running && state.tmTimer.phaseEndAt <= now) {
+      if (state.draft && state.draft.type === 'cardio') {
+        state.draft.phasesDone[cfg[state.tmTimer.phaseIdx].key] = true;
+        saveJSON(STORAGE_KEYS.DRAFT, state.draft);
+      }
+      changed = true;
+      if (state.tmTimer.phaseIdx < 2) {
+        const overshootMs = now - state.tmTimer.phaseEndAt;
+        state.tmTimer.phaseIdx += 1;
+        const nextMs = cfg[state.tmTimer.phaseIdx].sec * 1000;
+        state.tmTimer.phaseEndAt = now + nextMs - overshootMs;
+        state.tmTimer.remainingSec = Math.max(0, Math.ceil((state.tmTimer.phaseEndAt - now) / 1000));
+      } else {
+        stopTmInterval();
+        state.tmTimer.running = false;
+        state.tmTimer.finished = true;
+        state.tmTimer.remainingSec = 0;
+        break;
+      }
+    }
+    if (state.tmTimer.running) {
+      state.tmTimer.remainingSec = Math.max(1, Math.ceil((state.tmTimer.phaseEndAt - now) / 1000));
+    }
+    if (changed) {
+      persistTimers();
+      playChime(state.tmTimer.finished);
+      if (state.tab === 'workout') renderMain(true);
+    } else {
       updateTreadmillTimerDOM();
     }
   }
 
   function advanceTreadmillPhase(autoTriggered) {
+    unlockAudio();
     const cfg = getTreadmillPhasesConfig();
-    // Auto-check the completed phase checkbox in draft
     if (state.draft && state.draft.type === 'cardio') {
       const doneKey = cfg[state.tmTimer.phaseIdx].key;
       state.draft.phasesDone[doneKey] = true;
@@ -823,6 +954,7 @@
       if (state.tmTimer.running) {
         state.tmTimer.phaseEndAt = Date.now() + nextSec * 1000;
       }
+      persistTimers();
       playChime(false);
       showToast('Cambio fase: ' + cfg[state.tmTimer.phaseIdx].title);
       if (state.tab === 'workout') renderMain(true);
@@ -831,6 +963,8 @@
       state.tmTimer.running = false;
       state.tmTimer.finished = true;
       state.tmTimer.remainingSec = 0;
+      persistTimers();
+      syncWakeLock();
       playChime(true);
       showToast('🎉 Tapis Roulant completato! Passa al Crunch Addominali');
       if (state.tab === 'workout') renderMain(true);
@@ -971,6 +1105,7 @@
     resetTreadmillTimer();
     state.draft = createDraftForSession(sessionId);
     saveJSON(STORAGE_KEYS.DRAFT, state.draft);
+    syncWakeLock();
     switchTab('workout');
     showToast('Allenamento avviato! Buon lavoro 💪');
   }
@@ -982,6 +1117,7 @@
     resetTreadmillTimer();
     state.draft = null;
     saveJSON(STORAGE_KEYS.DRAFT, null);
+    syncWakeLock();
     switchTab('home');
     showToast('Allenamento annullato');
   }
@@ -1045,16 +1181,17 @@
           if (w > maxW) maxW = w;
           totalVolume += w * (s.reps || 0);
         }
+        const usedName = exDraft.usingAlt && def.alt ? def.alt : def.name;
         if (maxW > 0) {
           const prevBest = getBestWeightForTrack(exDraft.trackId);
           if (prevBest > 0 && maxW > prevBest) {
-            newPRs.push(def.name + ' (' + formatNum(maxW) + ' kg)');
+            newPRs.push(usedName + ' (' + formatNum(maxW) + ' kg)');
           }
         }
         return {
           id: exDraft.id,
           trackId: exDraft.trackId,
-          name: exDraft.usingAlt && def.alt ? def.alt : def.name,
+          name: usedName,
           usingAlt: exDraft.usingAlt,
           sets: cleanedSets
         };
@@ -1086,6 +1223,7 @@
     resetTreadmillTimer();
     state.draft = null;
     saveJSON(STORAGE_KEYS.DRAFT, null);
+    syncWakeLock();
 
     openSummaryModal(entry, totalDoneSets, newPRs);
     switchTab('home');
@@ -1888,9 +2026,17 @@
 
       document.querySelectorAll('[data-core-toggle-set]').forEach((btn) => {
         btn.addEventListener('click', () => {
+          unlockAudio();
           const sIdx = Number(btn.dataset.coreToggleSet);
           const s = state.draft.core.sets[sIdx];
           s.done = !s.done;
+          // Option B: if completing this set with empty weight and a gray hint exists, confirm hint only for this single set
+          if (s.done && (s.weight === '' || s.weight === null || s.weight === undefined)) {
+            const prevW = parseWeight(s.prevWeight);
+            if (prevW !== '' && Number(prevW) > 0) {
+              s.weight = prevW;
+            }
+          }
           saveJSON(STORAGE_KEYS.DRAFT, state.draft);
           if (s.done && state.settings.autoRestTimer) {
             const coreDef = getSessionById('cardio').coreExercise;
@@ -1987,11 +2133,19 @@
 
     document.querySelectorAll('[data-toggle-set]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        unlockAudio();
         const exIdx = Number(btn.dataset.ex);
         const sIdx = Number(btn.dataset.set);
         const exState = state.draft.exercises[exIdx];
         const s = exState.sets[sIdx];
         s.done = !s.done;
+        // Option B: if completing this set with empty weight and a gray hint exists, confirm hint only for this single set
+        if (s.done && (s.weight === '' || s.weight === null || s.weight === undefined)) {
+          const prevW = parseWeight(s.prevWeight);
+          if (prevW !== '' && Number(prevW) > 0) {
+            s.weight = prevW;
+          }
+        }
         saveJSON(STORAGE_KEYS.DRAFT, state.draft);
         if (s.done && state.settings.autoRestTimer) {
           const exDef = getSessionById(state.draft.sessionId).exercises[exIdx];
@@ -2260,6 +2414,35 @@
     `;
   }
 
+  function shouldShowBackupReminder() {
+    if (state.history.length < 4) return false;
+    const now = Date.now();
+    if (state.settings.backupSnoozeUntil && now < state.settings.backupSnoozeUntil) return false;
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    if (state.settings.lastBackupAt) {
+      return (now - new Date(state.settings.lastBackupAt).getTime()) >= thirtyDaysMs;
+    }
+    const oldest = state.history[state.history.length - 1];
+    if (!oldest || !oldest.date) return false;
+    return (now - new Date(oldest.date).getTime()) >= thirtyDaysMs;
+  }
+
+  function renderBackupReminderHTML() {
+    if (!shouldShowBackupReminder()) return '';
+    return `
+      <div class="backup-reminder">
+        <div>
+          <div class="backup-reminder-title">💾 Promemoria Backup mensile</div>
+          <div class="backup-reminder-sub">È passato più di un mese dall’ultimo salvataggio: esporta una copia in 2 secondi per tenere al sicuro i tuoi progressi anche negli anni.</div>
+        </div>
+        <div class="backup-reminder-actions">
+          <button type="button" class="btn btn-primary btn-sm" style="flex:1;" id="reminderBackupNowBtn">⬇ Esporta Backup ora</button>
+          <button type="button" class="btn btn-outline btn-sm" id="reminderBackupLaterBtn">Più tardi</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderProgressHTML() {
     const doneWeek = getCompletedSessionsThisWeek().size;
     let totalSetsAll = 0;
@@ -2362,6 +2545,8 @@
         }).join('');
 
     return `
+      ${renderBackupReminderHTML()}
+
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-val">${state.history.length}</div>
@@ -2415,6 +2600,18 @@
   }
 
   function bindProgressEvents() {
+    const remNow = document.getElementById('reminderBackupNowBtn');
+    if (remNow) remNow.addEventListener('click', exportBackupJSON);
+    const remLater = document.getElementById('reminderBackupLaterBtn');
+    if (remLater) {
+      remLater.addEventListener('click', () => {
+        state.settings.backupSnoozeUntil = Date.now() + 7 * 24 * 60 * 60 * 1000;
+        saveJSON(STORAGE_KEYS.SETTINGS, state.settings);
+        renderMain(true);
+        showToast('Te lo ricorderò tra una settimana');
+      });
+    }
+
     const calPrev = document.getElementById('calPrevBtn');
     if (calPrev) {
       calPrev.addEventListener('click', () => {
@@ -2776,7 +2973,11 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast('Backup scaricato!');
+    state.settings.lastBackupAt = new Date().toISOString();
+    state.settings.backupSnoozeUntil = null;
+    saveJSON(STORAGE_KEYS.SETTINGS, state.settings);
+    if (state.tab === 'progress') renderMain(true);
+    showToast('Backup scaricato e registrato!');
   }
 
   function copyRecentSummary() {
@@ -2850,6 +3051,17 @@
 
         <div class="setting-row">
           <div>
+            <div style="font-weight:800;color:var(--navy);">📱 Tieni schermo acceso in allenamento</div>
+            <div style="font-size:0.83rem;color:var(--muted);">Evita che lo schermo si spenga durante serie, recuperi e tapis roulant</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="settingKeepAwake" ${state.settings.keepScreenAwake ? 'checked' : ''} />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
             <div style="font-weight:800;color:var(--navy);">Scatto pulsanti + / − peso</div>
             <div style="font-size:0.83rem;color:var(--muted);">Aumento di carico per ogni tocco</div>
           </div>
@@ -2912,6 +3124,15 @@
         saveJSON(STORAGE_KEYS.SETTINGS, state.settings);
         applyAccessibilitySettings();
         showToast(largeChk.checked ? 'Testo Grande attivato' : 'Dimensione testo normale');
+      });
+    }
+    const awakeChk = document.getElementById('settingKeepAwake');
+    if (awakeChk) {
+      awakeChk.addEventListener('change', () => {
+        state.settings.keepScreenAwake = awakeChk.checked;
+        saveJSON(STORAGE_KEYS.SETTINGS, state.settings);
+        syncWakeLock();
+        showToast(awakeChk.checked ? 'Schermo sempre acceso attivo' : 'Spegnimento schermo normale');
       });
     }
     const stepSel = document.getElementById('settingWeightStep');
@@ -3059,6 +3280,8 @@
           state.history = parsed.history;
           sortHistoryDesc();
           if (parsed.settings) state.settings = Object.assign({}, DEFAULT_SETTINGS, parsed.settings);
+          state.settings.lastBackupAt = new Date().toISOString();
+          state.settings.backupSnoozeUntil = null;
           if (parsed.machineNotes && typeof parsed.machineNotes === 'object') state.machineNotes = parsed.machineNotes;
           saveJSON(STORAGE_KEYS.HISTORY, state.history);
           saveJSON(STORAGE_KEYS.SETTINGS, state.settings);
@@ -3080,8 +3303,35 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        if (state.restTimer.active && !state.restTimer.finished) {
+          const rem = Math.ceil((state.restTimer.endAt - Date.now()) / 1000);
+          if (rem <= 0) {
+            state.restTimer.remainingSec = 0;
+            state.restTimer.finished = true;
+            playChime(false);
+            persistTimers();
+          } else {
+            state.restTimer.remainingSec = rem;
+          }
+          updateRestBarUI();
+        }
+        if (state.tmTimer.running) {
+          catchUpTreadmillTimer();
+        }
+        if (state.draft && state.tab === 'workout') {
+          const clockEl = document.getElementById('liveWorkoutClock');
+          if (clockEl) clockEl.textContent = formatMMSS(Math.floor((Date.now() - state.draft.startedAt) / 1000));
+        }
+      }
+      syncWakeLock();
+    });
+
+    restoreTimers();
     updateHeader();
     renderMain(false);
+    syncWakeLock();
   }
 
   document.addEventListener('DOMContentLoaded', init);

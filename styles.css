@@ -271,6 +271,35 @@ body {
   gap: 8px;
 }
 
+/* Monthly Backup Reminder Banner */
+.backup-reminder {
+  background: linear-gradient(135deg, #EEF6FF 0%, #F7FAFF 100%);
+  border: 1.5px solid #B7D2F2;
+  border-radius: var(--radius-lg);
+  padding: 13px 15px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.backup-reminder-title {
+  font-weight: 800;
+  color: var(--navy);
+  font-size: 0.94rem;
+}
+
+.backup-reminder-sub {
+  font-size: 0.84rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.backup-reminder-actions {
+  display: flex;
+  gap: 8px;
+}
+
 /* Session Cards on Home */
 .session-card {
   background: var(--surface);
