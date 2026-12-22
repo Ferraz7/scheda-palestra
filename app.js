@@ -892,8 +892,10 @@
       const coreSets = [];
       for (let i = 0; i < sess.coreExercise.sets; i++) {
         const prevSet = lastCore && lastCore.entry.sets[i];
+        const prevW = prevSet && prevSet.weight !== '' && prevSet.weight !== undefined ? prevSet.weight : '';
         coreSets.push({
-          weight: prevSet && prevSet.weight !== '' ? prevSet.weight : '',
+          weight: '',
+          prevWeight: prevW,
           reps: prevSet && prevSet.reps ? prevSet.reps : sess.coreExercise.minReps,
           done: false
         });
@@ -925,8 +927,10 @@
       const sets = [];
       for (let i = 0; i < ex.sets; i++) {
         const prevSet = prev && prev.entry.sets[i];
+        const prevW = prevSet && prevSet.weight !== '' && prevSet.weight !== undefined ? prevSet.weight : '';
         sets.push({
-          weight: prevSet && prevSet.weight !== '' ? prevSet.weight : '',
+          weight: '',
+          prevWeight: prevW,
           reps: prevSet && prevSet.reps ? prevSet.reps : ex.minReps,
           done: false
         });
@@ -1484,12 +1488,15 @@
       const displayName = exState.usingAlt && exDef.alt ? exDef.alt : exDef.name;
       const regBtnHtml = renderMachineRegButtonHTML(exDef.regKey, exDef.name, exDef.img);
 
-      const setsRows = exState.sets.map((s, sIdx) => `
+      const setsRows = exState.sets.map((s, sIdx) => {
+        const hasPrevW = s.prevWeight !== '' && s.prevWeight !== undefined && s.prevWeight !== null;
+        const ph = hasPrevW ? formatNum(s.prevWeight) : 'kg';
+        return `
         <div class="set-row ${s.done ? 'done' : ''}" data-ex="${exIdx}" data-set="${sIdx}">
           <div class="set-label">S${sIdx + 1}</div>
           <div class="stepper">
             <button type="button" class="stepper-btn" data-step-weight="-1" data-ex="${exIdx}" data-set="${sIdx}" aria-label="Diminuisci peso">−</button>
-            <input type="text" inputmode="decimal" class="stepper-input" placeholder="kg"
+            <input type="text" inputmode="decimal" class="stepper-input ${hasPrevW ? 'has-prev-hint' : ''}" placeholder="${esc(ph)}"
               value="${esc(s.weight === '' ? '' : String(s.weight).replace('.', ','))}"
               data-input-weight="1" data-ex="${exIdx}" data-set="${sIdx}" aria-label="Peso serie ${sIdx + 1}" />
             <button type="button" class="stepper-btn" data-step-weight="1" data-ex="${exIdx}" data-set="${sIdx}" aria-label="Aumenta peso">+</button>
@@ -1505,7 +1512,8 @@
             ✓
           </button>
         </div>
-      `).join('');
+      `;
+      }).join('');
 
       const altButton = exDef.alt
         ? `<button type="button" class="alt-toggle ${exState.usingAlt ? 'active' : ''}" data-toggle-alt="${exIdx}">
@@ -1616,12 +1624,15 @@
       `;
     }).join('');
 
-    const coreRows = coreState.sets.map((s, sIdx) => `
+    const coreRows = coreState.sets.map((s, sIdx) => {
+      const hasPrevW = s.prevWeight !== '' && s.prevWeight !== undefined && s.prevWeight !== null;
+      const ph = hasPrevW ? formatNum(s.prevWeight) : 'kg';
+      return `
       <div class="set-row ${s.done ? 'done' : ''}">
         <div class="set-label">S${sIdx + 1}</div>
         <div class="stepper">
           <button type="button" class="stepper-btn" data-core-step-weight="-1" data-set="${sIdx}">−</button>
-          <input type="text" inputmode="decimal" class="stepper-input" placeholder="kg"
+          <input type="text" inputmode="decimal" class="stepper-input ${hasPrevW ? 'has-prev-hint' : ''}" placeholder="${esc(ph)}"
             value="${esc(s.weight === '' ? '' : String(s.weight).replace('.', ','))}"
             data-core-input-weight="1" data-set="${sIdx}" />
           <button type="button" class="stepper-btn" data-core-step-weight="1" data-set="${sIdx}">+</button>
@@ -1634,7 +1645,8 @@
         </div>
         <button type="button" class="set-check-btn ${s.done ? 'done' : ''}" data-core-toggle-set="${sIdx}">✓</button>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     return `
       <div class="workout-status-card is-cardio">
@@ -1831,14 +1843,17 @@
         btn.addEventListener('click', () => {
           const sIdx = Number(btn.dataset.set);
           const dir = Number(btn.dataset.coreStepWeight);
-          const cur = Number(parseWeight(state.draft.core.sets[sIdx].weight)) || 0;
-          const next = Math.max(0, Math.round((cur + dir * step) * 10) / 10);
-          state.draft.core.sets[sIdx].weight = next;
-          if (sIdx === 0) {
-            state.draft.core.sets.forEach((other, idx) => {
-              if (idx > 0 && other.weight === '' && !other.done) other.weight = next;
-            });
+          const setObj = state.draft.core.sets[sIdx];
+          const isEmpty = setObj.weight === '' || setObj.weight === null || setObj.weight === undefined;
+          const prevW = Number(parseWeight(setObj.prevWeight)) || 0;
+          let next;
+          if (isEmpty && prevW > 0) {
+            next = dir > 0 ? prevW : Math.max(0, Math.round((prevW - step) * 10) / 10);
+          } else {
+            const cur = Number(parseWeight(setObj.weight)) || 0;
+            next = Math.max(0, Math.round((cur + dir * step) * 10) / 10);
           }
+          setObj.weight = next;
           saveJSON(STORAGE_KEYS.DRAFT, state.draft);
           renderMain(true);
         });
@@ -1849,19 +1864,6 @@
           const sIdx = Number(inp.dataset.set);
           state.draft.core.sets[sIdx].weight = parseWeight(inp.value);
           saveJSON(STORAGE_KEYS.DRAFT, state.draft);
-        });
-        inp.addEventListener('change', () => {
-          const sIdx = Number(inp.dataset.set);
-          const val = parseWeight(inp.value);
-          state.draft.core.sets[sIdx].weight = val;
-          if (sIdx === 0 && val !== '') {
-            let copied = false;
-            state.draft.core.sets.forEach((other, idx) => {
-              if (idx > 0 && other.weight === '' && !other.done) { other.weight = val; copied = true; }
-            });
-            saveJSON(STORAGE_KEYS.DRAFT, state.draft);
-            if (copied) renderMain(true);
-          }
         });
       });
 
@@ -1938,14 +1940,16 @@
         const sIdx = Number(btn.dataset.set);
         const dir = Number(btn.dataset.stepWeight);
         const setObj = state.draft.exercises[exIdx].sets[sIdx];
-        const cur = Number(parseWeight(setObj.weight)) || 0;
-        const next = Math.max(0, Math.round((cur + dir * step) * 10) / 10);
-        setObj.weight = next;
-        if (sIdx === 0) {
-          state.draft.exercises[exIdx].sets.forEach((other, idx) => {
-            if (idx > 0 && other.weight === '' && !other.done) other.weight = next;
-          });
+        const isEmpty = setObj.weight === '' || setObj.weight === null || setObj.weight === undefined;
+        const prevW = Number(parseWeight(setObj.prevWeight)) || 0;
+        let next;
+        if (isEmpty && prevW > 0) {
+          next = dir > 0 ? prevW : Math.max(0, Math.round((prevW - step) * 10) / 10);
+        } else {
+          const cur = Number(parseWeight(setObj.weight)) || 0;
+          next = Math.max(0, Math.round((cur + dir * step) * 10) / 10);
         }
+        setObj.weight = next;
         saveJSON(STORAGE_KEYS.DRAFT, state.draft);
         renderMain(true);
       });
@@ -1957,20 +1961,6 @@
         const sIdx = Number(inp.dataset.set);
         state.draft.exercises[exIdx].sets[sIdx].weight = parseWeight(inp.value);
         saveJSON(STORAGE_KEYS.DRAFT, state.draft);
-      });
-      inp.addEventListener('change', () => {
-        const exIdx = Number(inp.dataset.ex);
-        const sIdx = Number(inp.dataset.set);
-        const val = parseWeight(inp.value);
-        state.draft.exercises[exIdx].sets[sIdx].weight = val;
-        if (sIdx === 0 && val !== '') {
-          let copied = false;
-          state.draft.exercises[exIdx].sets.forEach((other, idx) => {
-            if (idx > 0 && other.weight === '' && !other.done) { other.weight = val; copied = true; }
-          });
-          saveJSON(STORAGE_KEYS.DRAFT, state.draft);
-          if (copied) renderMain(true);
-        }
       });
     });
 

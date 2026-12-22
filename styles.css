@@ -861,6 +861,8 @@ html.large-text .stepper-input { font-size: 18px; }
 .stepper-input::-webkit-outer-spin-button,
 .stepper-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .stepper-input:focus { outline: none; background: #F0F7FF; }
+.stepper-input::placeholder { color: #B6C2D0; font-weight: 600; opacity: 1; }
+.stepper-input.has-prev-hint::placeholder { color: #94A3B8; font-weight: 600; font-style: italic; opacity: 1; }
 
 .set-check-btn {
   width: 46px;
