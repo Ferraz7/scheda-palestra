@@ -1,4 +1,4 @@
-const CACHE_NAME = 'scheda-panatta-v1.0.4';
+const CACHE_NAME = 'scheda-panatta-v1.1.0';
 const ASSETS = [
   './',
   './index.html',
@@ -46,7 +46,6 @@ self.addEventListener('fetch', (event) => {
   const isImage = url.pathname.endsWith('.jpg') || url.pathname.endsWith('.png');
 
   if (isImage) {
-    // Cache-first for Panatta images (fast & offline)
     event.respondWith(
       caches.match(event.request).then((cached) => {
         if (cached) return cached;
@@ -62,7 +61,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML/CSS/JS so updates from GitHub Pages appear immediately (with offline cache fallback)
   event.respondWith(
     fetch(event.request)
       .then((res) => {

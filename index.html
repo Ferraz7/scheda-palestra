@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#1F3A5F" />
+  <meta name="theme-color" content="#1F3A5F" id="themeColorMeta" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Mia Scheda" />
-  <title>La Mia Scheda · Panatta v1.0</title>
+  <title>La Mia Scheda · Panatta</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="assets/icon-192.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -16,20 +16,41 @@
   <div class="app-shell">
     <header class="app-header">
       <div class="header-row">
-        <div>
+        <div class="header-titles">
           <h1 class="app-title" id="headerTitle">La Mia Scheda</h1>
-          <p class="app-subtitle" id="headerSubtitle">Tonificazione &amp; Focus Glutei · Panatta v1.0</p>
+          <p class="app-subtitle" id="headerSubtitle">Tonificazione &amp; Focus Glutei</p>
         </div>
-        <div class="header-badge" id="headerBadge">50–55 min</div>
+        <div class="header-badge" id="headerBadge">0/4 sett.</div>
+      </div>
+
+      <!-- Sticky Live Workout Strip (visible only during active workout on Allena tab) -->
+      <div class="sticky-workout-bar" id="stickyWorkoutBar" style="display:none;">
+        <div class="sticky-workout-meta">
+          <span class="sticky-clock-pill">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg>
+            <span id="liveWorkoutClock">00:00</span>
+          </span>
+          <span class="sticky-progress-text" id="stickyProgressText">0 di 18 serie</span>
+          <span class="sticky-progress-pct" id="stickyProgressPct">0%</span>
+        </div>
+        <div class="sticky-progress-track">
+          <div class="sticky-progress-fill" id="stickyProgressFill" style="width:0%;"></div>
+        </div>
       </div>
     </header>
 
     <main class="main-content" id="mainContent" aria-live="polite"></main>
 
-    <!-- Floating Rest Timer Bar -->
+    <!-- Floating Rest Timer Bar with Circular Ring -->
     <div class="rest-bar" id="restBar" role="status" aria-live="polite">
       <div class="rest-bar-left">
-        <div class="rest-time-big" id="restTimeDisplay">01:30</div>
+        <div class="rest-ring-wrap">
+          <svg class="rest-ring-svg" viewBox="0 0 48 48">
+            <circle class="rest-ring-bg" cx="24" cy="24" r="20"></circle>
+            <circle class="rest-ring-fg" id="restRingCircle" cx="24" cy="24" r="20" stroke-dasharray="125.66" stroke-dashoffset="0"></circle>
+          </svg>
+          <span class="rest-ring-time" id="restTimeDisplay">01:30</span>
+        </div>
         <div class="rest-bar-info">
           <div class="rest-state-title" id="restStateTitle">Recupero</div>
           <div class="rest-label" id="restExerciseLabel">Pronta per la prossima serie</div>
@@ -78,7 +99,7 @@
     </nav>
   </div>
 
-  <!-- Photo Zoom Modal -->
+  <!-- Photo Zoom Modal (Centered Lightbox) -->
   <div class="modal-backdrop" id="photoModal" role="dialog" aria-modal="true">
     <div class="modal-box">
       <div class="modal-img-wrap">
@@ -90,11 +111,14 @@
     </div>
   </div>
 
-  <!-- Permanent Machine Regulation Note Modal -->
-  <div class="modal-backdrop" id="machineNoteModal" role="dialog" aria-modal="true">
-    <div class="modal-box modal-left">
+  <!-- Bottom Sheet: Permanent Machine Regulation Note -->
+  <div class="modal-backdrop sheet-backdrop" id="machineNoteModal" role="dialog" aria-modal="true">
+    <div class="modal-box sheet-box modal-left">
+      <div class="sheet-handle"></div>
       <div class="modal-mini-head">
-        <img id="machineNoteImg" src="" alt="Macchinario" class="modal-mini-thumb" />
+        <div class="photo-studio-pill modal-mini-thumb-wrap">
+          <img id="machineNoteImg" src="" alt="Macchinario" class="modal-mini-thumb" />
+        </div>
         <div>
           <h3 class="modal-title" id="machineNoteTitle" style="margin-bottom:2px;">Regolazione macchina</h3>
           <div style="font-size:0.82rem;color:var(--muted);">Salvata per sempre su questo macchinario</div>
@@ -114,19 +138,19 @@
     </div>
   </div>
 
-  <!-- History Add / Edit Modal -->
-  <div class="modal-backdrop" id="historyEditorModal" role="dialog" aria-modal="true">
-    <div class="modal-box modal-left modal-tall" id="historyEditorContent"></div>
+  <!-- Bottom Sheet: History Add / Edit -->
+  <div class="modal-backdrop sheet-backdrop" id="historyEditorModal" role="dialog" aria-modal="true">
+    <div class="modal-box sheet-box modal-left modal-tall" id="historyEditorContent"></div>
   </div>
 
-  <!-- Workout Saved Celebration Modal -->
-  <div class="modal-backdrop" id="summaryModal" role="dialog" aria-modal="true">
-    <div class="modal-box" id="summaryModalContent"></div>
+  <!-- Bottom Sheet: Workout Saved Celebration -->
+  <div class="modal-backdrop sheet-backdrop" id="summaryModal" role="dialog" aria-modal="true">
+    <div class="modal-box sheet-box" id="summaryModalContent"></div>
   </div>
 
-  <!-- Weight Confirmation Modal (Option B & 0 kg guard) -->
-  <div class="modal-backdrop" id="weightConfirmModal" role="dialog" aria-modal="true">
-    <div class="modal-box" id="weightConfirmContent"></div>
+  <!-- Bottom Sheet: Weight Confirmation (Option B & 0 kg guard) -->
+  <div class="modal-backdrop sheet-backdrop" id="weightConfirmModal" role="dialog" aria-modal="true">
+    <div class="modal-box sheet-box" id="weightConfirmContent"></div>
   </div>
 
   <!-- Toast notification -->

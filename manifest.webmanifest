@@ -1,12 +1,12 @@
 {
-  "name": "La Mia Scheda · Panatta v1.0",
+  "name": "La Mia Scheda · Panatta",
   "short_name": "Mia Scheda",
-  "description": "Scheda di allenamento personalizzata Panatta v1.0 con regolazioni macchine, calendario progressi, timer guidato tapis e accessibilità.",
+  "description": "Scheda di allenamento personalizzata Panatta v1.1 con grafica mobile curata, regolazioni macchine, calendario progressi, grafici interattivi, timer guidato tapis e tema chiaro/scuro.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F3F6FA",
+  "background_color": "#F5F6FA",
   "theme_color": "#1F3A5F",
   "lang": "it-IT",
   "icons": [
