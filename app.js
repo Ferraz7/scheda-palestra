@@ -1565,6 +1565,7 @@
       const isDraft = state.draft && state.draft.sessionId === s.id;
       const last = getLastSessionLog(s.id);
       const pillCls = isDone ? 'is-done' : (s.type === 'cardio' ? 'is-cardio' : '');
+      const compactTitle = s.type === 'cardio' ? s.title : (s.title + ' · ' + s.shortFocus);
       return `
         <button type="button" class="compact-session-card" data-start-session="${s.id}">
           <div class="compact-day-pill ${pillCls}">
@@ -1572,7 +1573,7 @@
             <span style="margin-top:2px;">${isDone ? icon('check', 13) : (s.type === 'cardio' ? icon('heart', 12) : icon('dumbbell', 12))}</span>
           </div>
           <div class="compact-session-info">
-            <div class="compact-session-name">${esc(s.title)} · ${esc(s.shortFocus)}</div>
+            <div class="compact-session-name">${esc(compactTitle)}</div>
             <div class="compact-session-sub">${last ? 'Ultima: ' + esc(formatDateIT(last.date)) : esc(s.subtitle)}</div>
           </div>
           <span class="compact-go-chip">${isDraft ? 'Continua' : 'Avvia'}</span>
@@ -2359,12 +2360,14 @@
 
     const W = 380;
     const H = 182;
-    const padL = 40;
-    const padR = 22;
+    const padL = 42;
+    const padR = 16;
     const padT = 26;
     const padB = 30;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
+    const xInset = 22;
+    const innerW = Math.max(1, plotW - xInset * 2);
 
     const vals = pts.map((p) => p.val);
     const minVal = Math.min(...vals);
@@ -2379,7 +2382,7 @@
     const dotStroke = isDark ? '#172235' : '#FFFFFF';
 
     const coords = pts.map((p, idx) => {
-      const x = pts.length === 1 ? padL + plotW / 2 : padL + (idx / (pts.length - 1)) * plotW;
+      const x = pts.length === 1 ? padL + plotW / 2 : padL + xInset + (idx / (pts.length - 1)) * innerW;
       const y = padT + plotH - ((p.val - yMin) / spanY) * plotH;
       return { x, y, p, idx };
     });
@@ -2399,16 +2402,23 @@
     }).join('');
 
     const stepLabel = pts.length > 7 ? Math.ceil(pts.length / 6) : 1;
+    const xLabels = coords.map((c) => {
+      const isSel = c.idx === activeIdx;
+      const showLbl = isSel || (c.idx % stepLabel === 0) || (c.idx === coords.length - 1);
+      return showLbl
+        ? `<text x="${c.x.toFixed(1)}" y="${(H - 8).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="${isSel ? '#1E7A74' : textFill}" font-weight="${isSel ? '800' : '600'}">${esc(formatShortDate(c.p.date))}</text>`
+        : '';
+    }).join('');
+
     const dots = coords.map((c) => {
       const isSel = c.idx === activeIdx;
       const showLbl = isSel || (c.idx % stepLabel === 0) || (c.idx === coords.length - 1);
       return `
         <g style="cursor:pointer;" data-chart-pt="${c.idx}">
-          <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="15" fill="transparent" />
+          <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="18" fill="transparent" />
           ${isSel ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="9.5" fill="rgba(30,122,116,0.22)" />` : ''}
           <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${isSel ? '6.5' : '5'}" fill="${isSel ? '#1E7A74' : dotFill}" stroke="${dotStroke}" stroke-width="2.2" />
           ${showLbl ? `<text x="${c.x.toFixed(1)}" y="${(c.y - 12).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="${isSel ? '#1E7A74' : dotFill}" font-weight="800">${formatNum(c.p.val)}${chartData.unit}</text>` : ''}
-          ${showLbl ? `<text x="${c.x.toFixed(1)}" y="${(H - 8).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="${textFill}" font-weight="600">${esc(formatShortDate(c.p.date))}</text>` : ''}
         </g>
       `;
     }).join('');
@@ -2435,6 +2445,7 @@
         ${gridLines}
         ${areaD ? `<path d="${areaD}" fill="url(#chartGrad)" />` : ''}
         ${coords.length > 1 ? `<path d="${lineD}" fill="none" stroke="#1E7A74" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+        ${xLabels}
         ${dots}
       </svg>
       <div style="text-align:center;font-size:0.74rem;color:var(--muted);margin-top:2px;">Tocca un punto del grafico per vedere i dettagli</div>

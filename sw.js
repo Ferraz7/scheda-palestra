@@ -1,9 +1,9 @@
-const CACHE_NAME = 'scheda-panatta-v1.1.1';
+const CACHE_NAME = 'scheda-panatta-v1.1.2';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=1.1.1',
-  './app.js?v=1.1.1',
+  './styles.css?v=1.1.2',
+  './app.js?v=1.1.2',
   './manifest.webmanifest',
   './assets/icon-192.png',
   './assets/icon-512.png',
